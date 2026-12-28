@@ -178,6 +178,29 @@ pub fn active() -> usize {
     live().len()
 }
 
+pub struct TaskView {
+    pub target: String,
+    pub written: u64,
+    pub total: u64,
+    pub speed_kb: u32,
+    pub outgoing: bool,
+    pub state: u8,
+}
+
+pub fn snapshot() -> Vec<TaskView> {
+    live()
+        .into_iter()
+        .map(|t| TaskView {
+            target: target_name(&t),
+            written: t.written.load(Ordering::SeqCst),
+            total: t.total.load(Ordering::SeqCst),
+            speed_kb: t.speed_kb.load(Ordering::SeqCst),
+            outgoing: t.outgoing.load(Ordering::SeqCst) == 1,
+            state: t.state.load(Ordering::SeqCst),
+        })
+        .collect()
+}
+
 fn summary(tasks: &[Arc<Task>]) -> (String, u64, u64, usize, bool) {
     let n = tasks.len();
     if n == 1 {

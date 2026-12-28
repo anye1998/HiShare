@@ -7,12 +7,6 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM}
 use crate::layered::Canvas;
 use crate::ui::draw as ui_draw;
 use crate::ui::text::truncate;
-use crate::ui::theme::{
-    ACCENT as COL_ACCENT, ASK as COL_ASK, BG as COL_BG, BORDER as COL_BORDER, BTN_BG as COL_BTN_BG,
-    BTN_HOVER_BG as COL_BTN_HOVER_BG, BTN_TEXT as COL_BTN_TEXT, ERROR as COL_ERROR,
-    FILE_BODY as COL_FILE_BODY, FILE_LINE as COL_FILE_LINE, HINT as COL_HINT,
-    ICON_BG as COL_ICON_BG, LINE as COL_TRACK, MAIN as COL_MAIN, MEDIA as COL_MEDIA, SUB as COL_SUB,
-};
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, Ellipse, EndPaint,
     ExtCreatePen, FillRect, GetStockObject, InvalidateRect, Polygon, Polyline, SelectObject,
@@ -52,6 +46,8 @@ const WM_LBUTTONDBLCLK: u32 = 0x0203;
 const WM_DROPFILES: u32 = 0x0233;
 const WM_TIMER: u32 = 0x0113;
 const WM_DPICHANGED: u32 = 0x02E0;
+const WM_SETTINGCHANGE: u32 = 0x001A;
+const WM_THEMECHANGED: u32 = 0x031D;
 const WM_DESTROY: u32 = 0x0002;
 const SW_SHOWNOACTIVATE: i32 = 4;
 const SW_HIDE: i32 = 0;
@@ -658,7 +654,7 @@ unsafe fn commit(hwnd: HWND) {
     let x = WIN_POS[0].load(Ordering::SeqCst);
     let y = WIN_POS[1].load(Ordering::SeqCst);
 
-    canvas.fade_content(COL_BG, FADE.load(Ordering::SeqCst).min(255) as u8);
+    canvas.fade_content(crate::ui::theme::palette().bg, FADE.load(Ordering::SeqCst).min(255) as u8);
     canvas.commit(
         hwnd,
         x,
@@ -1119,10 +1115,10 @@ unsafe fn draw_media_icon(hdc: HDC, cx: i32, cy: i32, px: &dyn Fn(i32) -> i32) {
     let s = px(30);
     let (x0, y0) = (cx - s / 2, cy - s / 2);
 
-    ui_draw::round_fill(hdc, x0, y0, x0 + s, y0 + s, px(7), COL_MEDIA);
+    ui_draw::round_fill(hdc, x0, y0, x0 + s, y0 + s, px(7), crate::ui::theme::palette().media);
 
-    let white = CreateSolidBrush(COL_BG);
-    let wpen = CreatePen(0, 1, COL_BG);
+    let white = CreateSolidBrush(crate::ui::theme::palette().icon_ink);
+    let wpen = CreatePen(0, 1, crate::ui::theme::palette().icon_ink);
     let ob = SelectObject(hdc, white as _);
     let op = SelectObject(hdc, wpen as _);
     let sr = px(3);
@@ -1153,16 +1149,16 @@ unsafe fn draw_file_icon(hdc: HDC, cx: i32, cy: i32, px: &dyn Fn(i32) -> i32) {
     let fh = px(35);
     let (fx, fy) = (cx - fw / 2, cy - fh / 2);
 
-    ui_draw::round_fill_stroke(hdc, fx, fy, fx + fw, fy + fh, px(6), COL_FILE_BODY, COL_FILE_LINE);
+    ui_draw::round_fill_stroke(hdc, fx, fy, fx + fw, fy + fh, px(6), crate::ui::theme::palette().file_body, crate::ui::theme::palette().file_line);
 
     let fold = [
         POINT { x: fx + fw - px(9), y: fy },
         POINT { x: fx + fw, y: fy },
         POINT { x: fx + fw, y: fy + px(9) },
     ];
-    let fpen = CreatePen(0, 1, COL_FILE_LINE);
+    let fpen = CreatePen(0, 1, crate::ui::theme::palette().file_line);
     let old = SelectObject(hdc, fpen as _);
-    let fbrush = CreateSolidBrush(COL_TRACK);
+    let fbrush = CreateSolidBrush(crate::ui::theme::palette().line);
     let obr = SelectObject(hdc, fbrush as _);
     Polygon(hdc, fold.as_ptr(), 3);
     SelectObject(hdc, obr);
@@ -1171,11 +1167,11 @@ unsafe fn draw_file_icon(hdc: HDC, cx: i32, cy: i32, px: &dyn Fn(i32) -> i32) {
     DeleteObject(fbrush as _);
 
     let r = px(8);
-    ui_draw::circle_fill_stroke(hdc, cx, cy, r, COL_BG, COL_FILE_LINE);
+    ui_draw::circle_fill_stroke(hdc, cx, cy, r, crate::ui::theme::palette().surface, crate::ui::theme::palette().file_line);
 
     let f = font(3, px(12), FW_BOLD as i32);
     let old = SelectObject(hdc, f as _);
-    SetTextColor(hdc, COL_ASK);
+    SetTextColor(hdc, crate::ui::theme::palette().ask);
     SetBkMode(hdc, TRANSPARENT as i32);
     let mut rc = RECT { left: cx - r, top: cy - r, right: cx + r, bottom: cy + r };
     let q: Vec<u16> = "?".encode_utf16().collect();
@@ -1184,9 +1180,9 @@ unsafe fn draw_file_icon(hdc: HDC, cx: i32, cy: i32, px: &dyn Fn(i32) -> i32) {
 }
 
 unsafe fn draw_fail_badge(hdc: HDC, cx: i32, cy: i32, r: i32, px: &dyn Fn(i32) -> i32) {
-    ui_draw::circle(hdc, cx, cy, r, COL_ERROR);
+    ui_draw::circle(hdc, cx, cy, r, crate::ui::theme::palette().error);
 
-    let white_pen = CreatePen(0, px(5), COL_BG);
+    let white_pen = CreatePen(0, px(5), crate::ui::theme::palette().icon_ink);
     let old = SelectObject(hdc, white_pen as _);
     let bar = [
         POINT { x: cx, y: cy - px(12) },
@@ -1196,8 +1192,8 @@ unsafe fn draw_fail_badge(hdc: HDC, cx: i32, cy: i32, r: i32, px: &dyn Fn(i32) -
     SelectObject(hdc, old);
     DeleteObject(white_pen as _);
 
-    let dot = CreateSolidBrush(COL_BG);
-    let dpen = CreatePen(0, 1, COL_BG);
+    let dot = CreateSolidBrush(crate::ui::theme::palette().icon_ink);
+    let dpen = CreatePen(0, 1, crate::ui::theme::palette().icon_ink);
     let ob = SelectObject(hdc, dot as _);
     let op = SelectObject(hdc, dpen as _);
     let dr = px(2).max(2);
@@ -1219,7 +1215,7 @@ unsafe fn draw_progress(hdc: HDC, vw: i32, vh: i32, state: Phase) {
     let dpi = DPI.load(Ordering::SeqCst).max(96) as i32;
     let px = |v: i32| v * dpi / 96;
 
-    let bg = CreateSolidBrush(COL_BG);
+    let bg = CreateSolidBrush(crate::ui::theme::palette().bg);
     FillRect(hdc, &rc, bg);
     DeleteObject(bg as _);
     SetBkMode(hdc, TRANSPARENT as i32);
@@ -1228,9 +1224,9 @@ unsafe fn draw_progress(hdc: HDC, vw: i32, vh: i32, state: Phase) {
 
     if done {
 
-        ui_draw::circle(hdc, cx, cy, r, COL_ACCENT);
+        ui_draw::circle(hdc, cx, cy, r, crate::ui::theme::palette().accent);
 
-        let white_pen = CreatePen(0, px(5), COL_BG);
+        let white_pen = CreatePen(0, px(5), crate::ui::theme::palette().icon_ink);
         let old = SelectObject(hdc, white_pen as _);
         let pts = [
             POINT { x: cx - px(13), y: cy + px(1) },
@@ -1248,7 +1244,7 @@ unsafe fn draw_progress(hdc: HDC, vw: i32, vh: i32, state: Phase) {
         let pct = pct().min(10000);
         if pct > 0 {
 
-            let lb = LOGBRUSH { lbStyle: 0, lbColor: COL_ACCENT, lbHatch: 0 };
+            let lb = LOGBRUSH { lbStyle: 0, lbColor: crate::ui::theme::palette().accent, lbHatch: 0 };
             let pen = ExtCreatePen(PS_GEOMETRIC as u32, ring as u32, &lb, 0, std::ptr::null());
             let old = SelectObject(hdc, pen as _);
             let null_brush = GetStockObject(NULL_BRUSH);
@@ -1264,7 +1260,7 @@ unsafe fn draw_progress(hdc: HDC, vw: i32, vh: i32, state: Phase) {
                 -90.0,
                 sweep_deg,
                 ring,
-                crate::gp::colorref_to_argb(COL_ACCENT),
+                crate::gp::colorref_to_argb(crate::ui::theme::palette().accent),
             );
             if !aa {
 
@@ -1303,14 +1299,14 @@ unsafe fn draw_progress(hdc: HDC, vw: i32, vh: i32, state: Phase) {
 
     let f0 = font(0, px(15), FW_BOLD as i32);
     SelectObject(hdc, f0 as _);
-    SetTextColor(hdc, COL_MAIN);
+    SetTextColor(hdc, crate::ui::theme::palette().main);
     let mut r0 = RECT { left, top: px(16), right, bottom: px(38) };
     let u0: Vec<u16> = shown.encode_utf16().collect();
     DrawTextW(hdc, u0.as_ptr(), u0.len() as i32, &mut r0, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
     let f1 = font(1, px(12), FW_NORMAL as i32);
     SelectObject(hdc, f1 as _);
-    SetTextColor(hdc, if failed { COL_ERROR } else { COL_SUB });
+    SetTextColor(hdc, if failed { crate::ui::theme::palette().error } else { crate::ui::theme::palette().sub });
     let sub = if done {
         format!("已完成 · {}", human(total()))
     } else if failed {
@@ -1346,7 +1342,7 @@ unsafe fn draw_progress(hdc: HDC, vw: i32, vh: i32, state: Phase) {
 
     let f2 = font(2, px(22), FW_BOLD as i32);
     SelectObject(hdc, f2 as _);
-    SetTextColor(hdc, COL_ACCENT);
+    SetTextColor(hdc, crate::ui::theme::palette().accent);
     let waiting = state == Phase::Waiting;
     let pct_text = if done {
         "100%".to_string()
@@ -1366,7 +1362,7 @@ unsafe fn draw_progress(hdc: HDC, vw: i32, vh: i32, state: Phase) {
     if !done && !failed && state != Phase::Hidden {
         let (bx1, by1, bx2, by2) = cancel_rect();
         let hover = hover_cancel();
-        let bg_col = if hover { COL_BTN_HOVER_BG } else { COL_BTN_BG };
+        let bg_col = if hover { crate::ui::theme::palette().btn_hover_bg } else { crate::ui::theme::palette().btn_bg };
         ui_draw::round_fill(hdc, bx1, by1, bx2, by2, px(12), bg_col);
         if hover {
             ui_draw::round_stroke(
@@ -1376,14 +1372,14 @@ unsafe fn draw_progress(hdc: HDC, vw: i32, vh: i32, state: Phase) {
                 bx2 - px(2),
                 by2 - px(2),
                 px(10),
-                COL_BG,
+                crate::ui::theme::palette().surface,
                 px(1),
             );
         }
 
         let fb = font(1, px(12), FW_BOLD as i32);
         let old = SelectObject(hdc, fb as _);
-        SetTextColor(hdc, COL_BTN_TEXT);
+        SetTextColor(hdc, crate::ui::theme::palette().btn_text);
         let mut rb = RECT { left: bx1, top: by1, right: bx2, bottom: by2 };
         let label: Vec<u16> = "取消".encode_utf16().collect();
         DrawTextW(
@@ -1461,7 +1457,7 @@ unsafe fn draw_drop(hdc: HDC, vw: i32, vh: i32) {
     let px = |v: i32| v * dpi / 96;
 
     let rc = RECT { left: 0, top: 0, right: vw, bottom: vh };
-    let bg = CreateSolidBrush(COL_BG);
+    let bg = CreateSolidBrush(crate::ui::theme::palette().bg);
     FillRect(hdc, &rc, bg);
     DeleteObject(bg as _);
     SetBkMode(hdc, TRANSPARENT as i32);
@@ -1473,16 +1469,16 @@ unsafe fn draw_drop(hdc: HDC, vw: i32, vh: i32) {
         vw - px(1),
         vh - px(1),
         px(crate::ui::theme::RADIUS - 2),
-        COL_BORDER,
+        crate::ui::theme::palette().border,
         px(1),
     );
 
     let cxx = px(54);
     let cyy = px(54);
     let r = px(32);
-    ui_draw::circle(hdc, cxx, cyy, r, COL_ICON_BG);
+    ui_draw::circle(hdc, cxx, cyy, r, crate::ui::theme::palette().icon_bg);
 
-    let apen = CreatePen(0, px(3).max(1), COL_ACCENT);
+    let apen = CreatePen(0, px(3).max(1), crate::ui::theme::palette().accent);
     let old = SelectObject(hdc, apen as _);
     let shaft = [
         POINT { x: cxx, y: cyy - px(13) },
@@ -1508,7 +1504,7 @@ unsafe fn draw_drop(hdc: HDC, vw: i32, vh: i32) {
 
     let f_title = font(4, px(16), FW_BOLD as i32);
     let old = SelectObject(hdc, f_title as _);
-    SetTextColor(hdc, COL_MAIN);
+    SetTextColor(hdc, crate::ui::theme::palette().main);
     let mut r1 = RECT { left, top: px(30), right: vw - px(38), bottom: px(58) };
     let t1: Vec<u16> = "把文件拖进这里".encode_utf16().collect();
     DrawTextW(hdc, t1.as_ptr(), t1.len() as i32, &mut r1, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
@@ -1540,7 +1536,7 @@ unsafe fn draw_drop(hdc: HDC, vw: i32, vh: i32) {
     };
     let f_sub = font(5, px(12), FW_NORMAL as i32);
     let old = SelectObject(hdc, f_sub as _);
-    SetTextColor(hdc, COL_SUB);
+    SetTextColor(hdc, crate::ui::theme::palette().sub);
     let mut r2 = RECT { left, top: px(58), right, bottom: px(82) };
     let t2: Vec<u16> = sub.encode_utf16().collect();
     DrawTextW(hdc, t2.as_ptr(), t2.len() as i32, &mut r2, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
@@ -1550,7 +1546,7 @@ unsafe fn draw_drop(hdc: HDC, vw: i32, vh: i32) {
     let old = SelectObject(hdc, f_close as _);
     SetTextColor(
         hdc,
-        if hover_cancel() { COL_MAIN } else { COL_HINT },
+        if hover_cancel() { crate::ui::theme::palette().main } else { crate::ui::theme::palette().hint },
     );
     let (x1, y1, x2, y2) = close_rect(vw);
     let mut r4 = RECT { left: x1, top: y1, right: x2, bottom: y2 };
@@ -1675,6 +1671,20 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             BeginPaint(hwnd, &mut ps);
             EndPaint(hwnd, &ps);
+            0
+        }
+        WM_THEMECHANGED => {
+            crate::ui::theme::refresh_system();
+            if phase() != Phase::Hidden {
+                commit(hwnd);
+            }
+            0
+        }
+        WM_SETTINGCHANGE => {
+            crate::ui::theme::refresh_system();
+            if phase() != Phase::Hidden {
+                commit(hwnd);
+            }
             0
         }
         WM_TIMER => {

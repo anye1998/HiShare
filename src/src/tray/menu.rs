@@ -5,6 +5,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use super::{context_text, log_line, message_box, notify, refresh_tooltip};
 
+pub(super) const ID_MAIN: usize = 1000;
+pub(super) const ID_DROP: usize = 1005;
 pub(super) const ID_OPEN: usize = 1001;
 pub(super) const ID_ABOUT: usize = 1004;
 pub(super) const ID_PICK_DIR: usize = 1008;
@@ -168,6 +170,9 @@ pub(super) unsafe fn build_menu() -> HMENU {
     if !chosen.is_empty() && crate::peers::auto_picked() {
         label.push_str("（自动）");
     }
+    AppendMenuW(menu, MF_STRING, ID_MAIN, wide("打开主界面").as_ptr());
+    AppendMenuW(menu, MF_STRING, ID_DROP, wide("显示投递窗口").as_ptr());
+    AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
     AppendMenuW(
         menu,
         MF_POPUP | MF_STRING,

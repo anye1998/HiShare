@@ -63,6 +63,12 @@ pub mod autostart;
 #[cfg(windows)]
 pub mod tray;
 
+#[cfg(windows)]
+pub mod shellmenu;
+
+#[cfg(windows)]
+pub mod mainwin;
+
 pub const FRAME_MAGIC_WORD: u32 = 0xBABE_FACE;
 pub const FRAME_HEADER_SIZE: usize = 24;
 

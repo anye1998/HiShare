@@ -110,7 +110,7 @@ pub(super) unsafe fn open_file(path: &str) {
     );
 }
 
-unsafe fn pick_folder(owner: HWND) -> Option<std::path::PathBuf> {
+pub unsafe fn pick_folder(owner: HWND) -> Option<std::path::PathBuf> {
     use windows_sys::Win32::System::Com::CoTaskMemFree;
     use windows_sys::Win32::UI::Shell::{
         SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS,
@@ -146,7 +146,7 @@ unsafe fn pick_folder(owner: HWND) -> Option<std::path::PathBuf> {
     )))
 }
 
-pub(super) unsafe fn choose_dir(owner: HWND) {
+pub unsafe fn choose_dir(owner: HWND) {
     let Some(path) = pick_folder(owner) else {
         return;
     };
@@ -191,7 +191,7 @@ pub(super) unsafe fn send_clipboard(owner: HWND, peer: crate::peers::PeerInfo) {
     }
 }
 
-pub(super) unsafe fn pick_files(owner: HWND) -> Vec<PathBuf> {
+pub unsafe fn pick_files(owner: HWND) -> Vec<PathBuf> {
     use windows_sys::Win32::UI::Controls::Dialogs::{
         GetOpenFileNameW, OFN_ALLOWMULTISELECT, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
         OFN_PATHMUSTEXIST, OPENFILENAMEW,

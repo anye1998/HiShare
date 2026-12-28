@@ -3,10 +3,6 @@
 use crate::ui::font::{WEIGHT_BOLD, WEIGHT_NORMAL};
 use crate::ui::draw as ui_draw;
 use crate::ui::popup;
-use crate::ui::theme::{
-    ACCENT as COL_ACCENT, BG as COL_BG, HOVER as COL_HOVER, LINE as COL_LINE, MAIN as COL_MAIN,
-    RADIUS, SUB as COL_SUB,
-};
 use std::sync::atomic::{AtomicI32, AtomicIsize, Ordering};
 use std::sync::Mutex;
 
@@ -21,6 +17,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 const CLASS: &str = "HiShareNotice";
+const WM_SETTINGCHANGE: u32 = 0x001A;
+const WM_THEMECHANGED: u32 = 0x031D;
 
 const CARD_W: i32 = 380;
 const CARD_H: i32 = 208;
@@ -123,37 +121,37 @@ unsafe fn paint(hwnd: HWND) {
     let dpi = CARD_DPI.load(Ordering::SeqCst).max(96);
     let px = |v: i32| v * dpi / 96;
 
-    ui_draw::fill(hdc, rc.left, rc.top, rc.right, rc.bottom, COL_BG);
+    ui_draw::fill(hdc, rc.left, rc.top, rc.right, rc.bottom, crate::ui::theme::palette().bg);
     SetBkMode(hdc, TRANSPARENT as i32);
 
     let btn_top = h - px(BTN_H);
 
     let title = TITLE.lock().map(|s| s.clone()).unwrap_or_default();
     SelectObject(hdc, FONT_TITLE.load(Ordering::SeqCst) as _);
-    SetTextColor(hdc, COL_MAIN);
+    SetTextColor(hdc, crate::ui::theme::palette().main);
     let mut r0 = RECT { left: px(24), top: px(22), right: w - px(24), bottom: px(50) };
     let u0: Vec<u16> = title.encode_utf16().collect();
     DrawTextW(hdc, u0.as_ptr(), u0.len() as i32, &mut r0, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
 
     let body = BODY.lock().map(|s| s.clone()).unwrap_or_default();
     SelectObject(hdc, FONT_BODY.load(Ordering::SeqCst) as _);
-    SetTextColor(hdc, COL_SUB);
+    SetTextColor(hdc, crate::ui::theme::palette().sub);
     let mut r1 = RECT { left: px(28), top: px(56), right: w - px(28), bottom: btn_top - px(10) };
     let u1: Vec<u16> = body.encode_utf16().collect();
     DrawTextW(hdc, u1.as_ptr(), u1.len() as i32, &mut r1, DT_CENTER | DT_WORDBREAK);
 
-    ui_draw::hline(hdc, 0, w, btn_top, COL_LINE);
+    ui_draw::hline(hdc, 0, w, btn_top, crate::ui::theme::palette().line);
 
     if HOVER.load(Ordering::SeqCst) == 1 {
-        ui_draw::fill(hdc, 0, btn_top + 1, w, h, COL_HOVER);
+        ui_draw::fill(hdc, 0, btn_top + 1, w, h, crate::ui::theme::palette().hover);
     }
     SelectObject(hdc, FONT_BTN.load(Ordering::SeqCst) as _);
-    SetTextColor(hdc, COL_ACCENT);
+    SetTextColor(hdc, crate::ui::theme::palette().accent);
     let mut r2 = RECT { left: 0, top: btn_top + 1, right: w, bottom: h };
     let u2: Vec<u16> = "好".encode_utf16().collect();
     DrawTextW(hdc, u2.as_ptr(), u2.len() as i32, &mut r2, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
 
-    let radius = RADIUS * CARD_DPI.load(Ordering::SeqCst).max(96) / 96;
+    let radius = crate::ui::theme::RADIUS * CARD_DPI.load(Ordering::SeqCst).max(96) / 96;
     crate::layered::commit_canvas(
         &CANVAS,
         hwnd,
@@ -167,6 +165,16 @@ unsafe fn paint(hwnd: HWND) {
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_PAINT => {
+            paint(hwnd);
+            0
+        }
+        WM_THEMECHANGED => {
+            crate::ui::theme::refresh_system();
+            paint(hwnd);
+            0
+        }
+        WM_SETTINGCHANGE => {
+            crate::ui::theme::refresh_system();
             paint(hwnd);
             0
         }

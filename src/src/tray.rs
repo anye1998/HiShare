@@ -19,13 +19,15 @@ mod menu;
 use dialogs::*;
 use menu::*;
 
-pub use dialogs::{open_or_pick_dest, send_clipboard_now};
+pub use dialogs::{choose_dir, open_or_pick_dest, pick_files, pick_folder, send_clipboard_now};
 
 const WM_APP: u32 = 0x8000;
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_NOTICE: u32 = WM_APP + 2;
 
 const WM_DUP_START: u32 = WM_APP + 3;
+const WM_COPYDATA: u32 = 0x004A;
+const COPY_MAGIC: usize = 0x4853_4E44;
 
 const TRAY_UID: u32 = 1;
 
@@ -266,6 +268,7 @@ pub fn run_loop() -> i32 {
             windows_sys::Win32::System::Com::COINIT_APARTMENTTHREADED as u32,
         );
     }
+    crate::ui::theme::init();
     log_line("run 开始：建窗口");
     unsafe {
         let instance = GetModuleHandleW(std::ptr::null());
@@ -304,6 +307,7 @@ pub fn run_loop() -> i32 {
             return 1;
         }
         HWND_SLOT.store(hwnd as isize, Ordering::Relaxed);
+        crate::mainwin::create(instance);
 
         let want = {
             let metric = GetSystemMetrics(SM_CXSMICON);
@@ -351,6 +355,7 @@ pub fn run_loop() -> i32 {
 
         let _ = crate::peers::view();
         refresh_tooltip();
+        crate::shellmenu::ensure();
         crate::dropzone::show();
 
         let mut msg: MSG = std::mem::zeroed();
@@ -373,12 +378,30 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_TRAY => {
             let event = (lparam & 0xFFFF) as u32;
             if event == WM_LBUTTONDBLCLK as u32 {
-
-                crate::dropzone::toggle();
+                crate::mainwin::show_main();
             } else if event == WM_RBUTTONUP as u32 || event == WM_CONTEXTMENU as u32 {
                 show_menu(hwnd);
             }
             0
+        }
+        WM_COPYDATA => {
+            use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
+            let cds = &*(lparam as *const COPYDATASTRUCT);
+            if cds.dwData == COPY_MAGIC && !cds.lpData.is_null() && cds.cbData > 0 {
+                let bytes = std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize);
+                let text = String::from_utf8_lossy(bytes);
+                let paths: Vec<std::path::PathBuf> = text
+                    .split('\0')
+                    .filter(|s| !s.is_empty())
+                    .map(std::path::PathBuf::from)
+                    .collect();
+                if !paths.is_empty() {
+                    crate::mainwin::receive_files(paths);
+                }
+                1
+            } else {
+                0
+            }
         }
         WM_NOTICE => {
             let pending: Vec<(String, String)> = NOTICES
@@ -391,13 +414,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             0
         }
         WM_DUP_START => {
-
-            crate::dropzone::show();
+            crate::mainwin::show_main();
             refresh_tooltip();
-            log_line("[启动] 又开了一次，已提示「已在运行」并叫回投递窗");
+            log_line("[启动] 又开了一次，已提示「已在运行」并叫回主界面");
             notify(
                 "HiShare 已经在运行了",
-                "图标在屏幕右下角，投递窗口已经帮你叫回来",
+                "图标在屏幕右下角，主界面已经帮你叫回来",
             );
             0
         }
@@ -420,6 +442,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 fn run_command(hwnd: HWND, id: usize) {
     unsafe {
         match id {
+            ID_MAIN => crate::mainwin::show_main(),
+            ID_DROP => crate::dropzone::show(),
             ID_OPEN => open_folder(&context_text().dest),
             ID_PICK_DIR => choose_dir(hwnd),
             ID_AUTOSTART => toggle_autostart(hwnd),
@@ -517,15 +541,57 @@ pub fn alert_blocking(title: &str, body: &str) {
     }));
 }
 
-pub fn poke_running_instance() -> bool {
-    unsafe {
-        let class = wide("HiShareTrayWindow");
-        let hwnd = FindWindowW(class.as_ptr(), std::ptr::null());
-        if hwnd.is_null() {
-            return false;
+fn find_tray_window(timeout: std::time::Duration) -> HWND {
+    let class = wide("HiShareTrayWindow");
+    let start = std::time::Instant::now();
+    loop {
+        let hwnd = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
+        if !hwnd.is_null() || start.elapsed() >= timeout {
+            return hwnd;
         }
-        PostMessageW(hwnd, WM_DUP_START, 0, 0) != 0
+        std::thread::sleep(std::time::Duration::from_millis(80));
     }
+}
+
+pub fn poke_running_instance() -> bool {
+    let hwnd = find_tray_window(std::time::Duration::from_millis(600));
+    if hwnd.is_null() {
+        return false;
+    }
+    unsafe { PostMessageW(hwnd, WM_DUP_START, 0, 0) != 0 }
+}
+
+pub fn forward_paths(paths: &[std::path::PathBuf]) -> bool {
+    if paths.is_empty() {
+        return poke_running_instance();
+    }
+    let hwnd = find_tray_window(std::time::Duration::from_millis(3000));
+    if hwnd.is_null() {
+        return false;
+    }
+    let mut payload: Vec<u8> = Vec::new();
+    for p in paths {
+        payload.extend_from_slice(p.display().to_string().as_bytes());
+        payload.push(0);
+    }
+    let cds = windows_sys::Win32::System::DataExchange::COPYDATASTRUCT {
+        dwData: COPY_MAGIC,
+        cbData: payload.len() as u32,
+        lpData: payload.as_ptr() as *mut std::ffi::c_void,
+    };
+    let mut result: usize = 0;
+    let ok = unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::SendMessageTimeoutW(
+            hwnd,
+            WM_COPYDATA,
+            0,
+            &cds as *const _ as LPARAM,
+            0x0002,
+            5000,
+            &mut result,
+        )
+    };
+    ok != 0 && result == 1
 }
 
 pub fn active() -> bool {

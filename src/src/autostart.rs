@@ -32,7 +32,7 @@ impl Status {
 
 pub fn menu_label(status: Status) -> String {
     match status {
-        Status::Stale => "开机自启动（路径已变更，点此修复）".to_string(),
+        Status::Stale => "开机自启动（启动项需更新，点此修复）".to_string(),
         Status::Unavailable => "开机自启动（无法读取设置）".to_string(),
         _ => "开机自启动".to_string(),
     }
@@ -117,7 +117,7 @@ fn read_value(key: HKEY) -> Result<Option<String>, String> {
 }
 
 pub fn command_for(path: &Path) -> String {
-    format!("\"{}\"", path.display())
+    format!("\"{}\" --tray", path.display())
 }
 
 fn exe_path_from_command(command: &str) -> &str {
@@ -157,7 +157,7 @@ pub fn status() -> Status {
     };
     match read_value(key.0) {
         Ok(None) => Status::Disabled,
-        Ok(Some(value)) if same_exe(&value, &current) => Status::Enabled,
+        Ok(Some(value)) if same_exe(&value, &current) && value.contains("--tray") => Status::Enabled,
         Ok(Some(_)) => Status::Stale,
         Err(_) => Status::Unavailable,
     }
@@ -208,9 +208,9 @@ mod tests {
     #[test]
     fn command_is_quoted_and_keeps_unicode_path() {
         let p = Path::new(r"D:\软件\HiShare\bin\hishare.exe");
-        assert_eq!(command_for(p), "\"D:\\软件\\HiShare\\bin\\hishare.exe\"");
+        assert_eq!(command_for(p), "\"D:\\软件\\HiShare\\bin\\hishare.exe\" --tray");
         assert_eq!(command_for(Path::new(r"C:\Program Files\HiShare\hishare.exe")),
-                   "\"C:\\Program Files\\HiShare\\hishare.exe\"");
+                   "\"C:\\Program Files\\HiShare\\hishare.exe\" --tray");
     }
 
     #[test]
@@ -240,7 +240,7 @@ mod tests {
         assert!(!Status::Stale.on());
         assert!(!Status::Unavailable.on());
         assert_eq!(menu_label(Status::Enabled), "开机自启动");
-        assert!(menu_label(Status::Stale).contains("路径已变更"));
+        assert!(menu_label(Status::Stale).contains("需更新"));
     }
 
     #[test]

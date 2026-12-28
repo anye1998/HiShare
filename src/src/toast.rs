@@ -39,15 +39,9 @@ const BAR_W: i32 = 3;
 
 const BAR_INSET: i32 = 19;
 
-const CARD_BG: u32 = 0x00FF_FFFF;
-const CARD_BG_HOVER: u32 = 0x00FD_FA_FB;
-const CARD_BORDER: u32 = 0x00EC_E2_E7;
 
-const TEXT_TITLE: u32 = 0x001A_10_14;
 
-const TEXT_BODY: u32 = 0x004B_40_45;
 
-const BAR_COLOR: u32 = theme::ACCENT;
 
 const FONT_TITLE: i32 = 16;
 const FONT_BODY: i32 = 15;
@@ -453,13 +447,13 @@ unsafe fn paint_bar(canvas: &mut Canvas, dpi: i32, h_win: i32, hovered: bool, ra
     let w = px(BAR_W);
     let top = pad + px(BAR_INSET);
     let bottom = h_win - pad - px(BAR_INSET);
-    let bg = if hovered { CARD_BG_HOVER } else { CARD_BG };
+    let bg = if hovered { theme::palette().toast_bg_hover } else { theme::palette().toast_bg };
 
     ui_draw::fill(hdc, x, top, x + w, bottom, bg);
     let h = ((bottom - top) as f32 * ratio).round() as i32;
     if h > 0 {
 
-        ui_draw::fill(hdc, x, bottom - h, x + w, bottom, BAR_COLOR);
+        ui_draw::fill(hdc, x, bottom - h, x + w, bottom, theme::palette().accent);
     }
 
     canvas.set_alpha_rect(x, top, w, bottom - top, 255);
@@ -484,13 +478,13 @@ fn render(st: &mut CardState, now: Instant) {
 
         ui_draw::fill(hdc, 0, 0, w, h, 0x0000_0000);
 
-        let bg = if hovered { CARD_BG_HOVER } else { CARD_BG };
+        let bg = if hovered { theme::palette().toast_bg_hover } else { theme::palette().toast_bg };
 
         ui_draw::fill(hdc, x1, y1, x2, y2, bg);
 
         paint_bar(canvas, dpi, h, hovered, ratio);
 
-        ui_draw::round_stroke(hdc, x1, y1, x2, y2, radius * 2, CARD_BORDER, 1);
+        ui_draw::round_stroke(hdc, x1, y1, x2, y2, radius * 2, theme::palette().toast_border, 1);
 
         SetBkMode(hdc, TRANSPARENT as i32);
 
@@ -498,13 +492,13 @@ fn render(st: &mut CardState, now: Instant) {
         let text_right = x2 - px(20);
 
         SelectObject(hdc, st.font_title as _);
-        SetTextColor(hdc, TEXT_TITLE);
+        SetTextColor(hdc, theme::palette().toast_title);
         let mut r0 = RECT { left: text_left, top: y1 + px(12), right: text_right, bottom: y1 + px(38) };
         let u0: Vec<u16> = st.title.encode_utf16().collect();
         DrawTextW(hdc, u0.as_ptr(), u0.len() as i32, &mut r0, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
 
         SelectObject(hdc, st.font_body as _);
-        SetTextColor(hdc, TEXT_BODY);
+        SetTextColor(hdc, theme::palette().toast_body);
 
         let mut r1 = RECT { left: text_left, top: y1 + px(39), right: text_right, bottom: y2 - px(11) };
         let u1: Vec<u16> = st.body.encode_utf16().collect();
@@ -546,7 +540,17 @@ fn work_area() -> (i32, i32, i32, i32) {
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    const WM_SETTINGCHANGE: u32 = 0x001A;
+    const WM_THEMECHANGED: u32 = 0x031D;
     match msg {
+        WM_THEMECHANGED | WM_SETTINGCHANGE => {
+            theme::refresh_system();
+            let state = state_of(hwnd);
+            if !state.is_null() {
+                (*state).dirty = true;
+            }
+            0
+        }
         WM_MOUSEMOVE => {
             let state = state_of(hwnd);
             if !state.is_null() {

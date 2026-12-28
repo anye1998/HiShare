@@ -7,10 +7,6 @@ use std::time::{Duration, Instant};
 
 use crate::ui::draw as ui_draw;
 use crate::ui::popup;
-use crate::ui::theme::{
-    ACCENT as COL_ACCENT, BG as COL_BG, HOVER as COL_HOVER, LINE as COL_LINE, MAIN as COL_MAIN,
-    RADIUS, SUB as COL_SUB,
-};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateSolidBrush, DeleteObject, DrawTextW, FillRect, SelectObject, SetBkMode,
@@ -24,6 +20,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 const CAPTION: &str = "HiShare · 接收确认";
+const WM_SETTINGCHANGE: u32 = 0x001A;
+const WM_THEMECHANGED: u32 = 0x031D;
 
 const TIMEOUT_SECS: u64 = 30;
 
@@ -174,7 +172,7 @@ unsafe fn paint_card(hwnd: HWND) {
     let btn_h = px(BTN_H);
     let btn_top = h - btn_h;
 
-    ui_draw::fill(hdc, rc.left, rc.top, rc.right, rc.bottom, COL_BG);
+    ui_draw::fill(hdc, rc.left, rc.top, rc.right, rc.bottom, crate::ui::theme::palette().bg);
     SetBkMode(hdc, TRANSPARENT as i32);
 
     let sub = LINE_SUB.lock().map(|s| s.clone()).unwrap_or_default();
@@ -182,7 +180,7 @@ unsafe fn paint_card(hwnd: HWND) {
     let text_top = px(30);
     let line_gap = px(8);
 
-    SetTextColor(hdc, COL_SUB);
+    SetTextColor(hdc, crate::ui::theme::palette().sub);
     let f_sub = FONT_SUB.load(Ordering::SeqCst);
     if f_sub != 0 {
         SelectObject(hdc, f_sub as _);
@@ -191,7 +189,7 @@ unsafe fn paint_card(hwnd: HWND) {
         DrawTextW(hdc, u16s.as_ptr(), u16s.len() as i32, &mut r, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     }
 
-    SetTextColor(hdc, COL_MAIN);
+    SetTextColor(hdc, crate::ui::theme::palette().main);
     let f_main = FONT_MAIN.load(Ordering::SeqCst);
     if f_main != 0 {
         SelectObject(hdc, f_main as _);
@@ -201,7 +199,7 @@ unsafe fn paint_card(hwnd: HWND) {
         DrawTextW(hdc, u16s.as_ptr(), u16s.len() as i32, &mut r, DT_CENTER | DT_VCENTER | 0x0010);
     }
 
-    let line = CreateSolidBrush(COL_LINE);
+    let line = CreateSolidBrush(crate::ui::theme::palette().line);
     let hl = RECT { left: 0, top: btn_top, right: w, bottom: btn_top + 1 };
     FillRect(hdc, &hl, line);
     let vl = RECT { left: w / 2, top: btn_top, right: w / 2 + 1, bottom: h };
@@ -212,19 +210,19 @@ unsafe fn paint_card(hwnd: HWND) {
     for (id, label) in [(1usize, "拒绝"), (2usize, "接收")] {
         let (bx, bw) = if id == 1 { (0, w / 2) } else { (w / 2 + 1, w / 2) };
         if hover == id {
-            ui_draw::fill(hdc, bx, btn_top + 1, bx + bw, h, COL_HOVER);
+            ui_draw::fill(hdc, bx, btn_top + 1, bx + bw, h, crate::ui::theme::palette().hover);
         }
         let f_btn = FONT_BTN.load(Ordering::SeqCst);
         if f_btn != 0 {
             SelectObject(hdc, f_btn as _);
-            SetTextColor(hdc, COL_ACCENT);
+            SetTextColor(hdc, crate::ui::theme::palette().accent);
             let mut r = RECT { left: bx, top: btn_top + 1, right: bx + bw, bottom: h };
             let u16s: Vec<u16> = label.encode_utf16().collect();
             DrawTextW(hdc, u16s.as_ptr(), u16s.len() as i32, &mut r, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
         }
     }
 
-    let radius = RADIUS * CARD_DPI.load(Ordering::SeqCst).max(96) / 96;
+    let radius = crate::ui::theme::RADIUS * CARD_DPI.load(Ordering::SeqCst).max(96) / 96;
     crate::layered::commit_canvas(
         &CANVAS,
         hwnd,
@@ -238,6 +236,16 @@ unsafe fn paint_card(hwnd: HWND) {
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_PAINT => {
+            paint_card(hwnd);
+            0
+        }
+        WM_THEMECHANGED => {
+            crate::ui::theme::refresh_system();
+            paint_card(hwnd);
+            0
+        }
+        WM_SETTINGCHANGE => {
+            crate::ui::theme::refresh_system();
             paint_card(hwnd);
             0
         }

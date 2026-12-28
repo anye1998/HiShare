@@ -615,10 +615,30 @@ fn log_line(text: &str) {
     hishare::tray::log_line(text);
 }
 
+fn collect_send_paths(args: &[String]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut after_flag = false;
+    for arg in args {
+        if arg == "--send" {
+            after_flag = true;
+            continue;
+        }
+        if arg.starts_with("--") {
+            continue;
+        }
+        let path = PathBuf::from(arg);
+        if after_flag || path.exists() {
+            out.push(path);
+        }
+    }
+    out
+}
+
 #[cfg(windows)]
 fn cmd_tray(args: &[String]) -> ExitCode {
     use windows_sys::Win32::System::Threading::CreateMutexW;
 
+    let send_files = collect_send_paths(args);
     let cfg = match serve_config(args) {
         Ok(c) => c,
         Err(e) => {
@@ -635,15 +655,17 @@ fn cmd_tray(args: &[String]) -> ExitCode {
     let already_running =
         unsafe { windows_sys::Win32::Foundation::GetLastError() } == 183;
     if !guard.is_null() && already_running {
-
+        if !send_files.is_empty() && hishare::tray::forward_paths(&send_files) {
+            return ExitCode::from(0);
+        }
         if !hishare::tray::poke_running_instance() {
 
             hishare::tray::alert_blocking(
                 "HiShare 已经在运行了",
                 &format!(
-                    "端口 {} 上已经有一个 HiShare 在运行。\n\n\
+                    "端口 {} 上已经有一个 HiShare 正在运行。\n\n\
                      图标在任务栏右下角，可能收在 ^ 折叠区里；\n\
-                     投递面板在屏幕右下角（托盘菜单「显示投递窗口」可以叫回来）。",
+                     右键托盘图标选「打开主界面」即可叫回来。",
                     cfg.port
                 ),
             );
@@ -654,6 +676,11 @@ fn cmd_tray(args: &[String]) -> ExitCode {
     hishare::tray::enable_dpi_awareness();
     let dest_text = cfg.dest().display().to_string();
     hishare::tray::set_context(&cfg.name, &dest_text, &hishare::net::text());
+    let quiet = args.iter().any(|a| a == "--tray");
+    if send_files.is_empty() && !quiet {
+        hishare::mainwin::queue_show_on_start();
+    }
+    hishare::mainwin::queue_initial_files(send_files);
 
     std::thread::spawn(move || {
         if let Err(e) = run_service(cfg) {

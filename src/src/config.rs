@@ -120,6 +120,28 @@ pub fn set_auto_accept(on: bool) -> std::io::Result<()> {
     write_key("auto_accept", serde_json::Value::Bool(on))
 }
 
+pub fn string(key: &str) -> Option<String> {
+    let text = std::fs::read_to_string(config_path()).ok()?;
+    let object = parse_object(&text)?;
+    object.get(key)?.as_str().map(str::to_string)
+}
+
+pub fn bool_value(key: &str, fallback: bool) -> bool {
+    std::fs::read_to_string(config_path())
+        .ok()
+        .and_then(|text| parse_object(&text))
+        .and_then(|object| object.get(key)?.as_bool())
+        .unwrap_or(fallback)
+}
+
+pub fn set_string(key: &str, value: &str) -> std::io::Result<()> {
+    write_key(key, serde_json::Value::String(value.to_string()))
+}
+
+pub fn set_bool(key: &str, value: bool) -> std::io::Result<()> {
+    write_key(key, serde_json::Value::Bool(value))
+}
+
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
 static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
