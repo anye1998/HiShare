@@ -1,14 +1,14 @@
-HiShare 1.8.6 · 成品校验
+HiShare 1.8.6 · 成品校验（主界面增强版）
 
-版本：1.8.6
-构建：2026-11-18，`src\build.ps1`（Rust stable x86_64-pc-windows-gnu，release，panic=abort，strip）
-验证：cargo test = 237 单元 + 6 回环，二进制收发回环 SHA-256 一致，release 零警告
+版本：1.8.6（桌面增强分支）
+构建：2026-12-28，`src\build.ps1`（Rust stable x86_64-pc-windows-gnu，release，panic=abort，strip）
+验证：cargo test = 244 单元 + 6 回环，二进制收发回环 SHA-256 一致
 许可：PolyForm Noncommercial 1.0.0（个人免费，商业需授权）
 版本资源：FileVersion / ProductVersion = 1.8.6；CompanyName = LCH；ProductName = HiShare
 
 文件                    字节数      SHA-256
-hishare.exe             1223168   893ad4a5a32058a0b2d102c693834075af7d4c1eea8693a54c35bdba1b81166b
-hishare-cli.exe         1190400   bf1020e7693f37a6f725abd5ad267e25f628484145e141a480c609c1fffc14d0
+hishare.exe             1277440   95640304648d282587ffc8f8eb4e0ff2e0e7245d1298c2c2e44bc513783edee2
+hishare-cli.exe         1181696   7dc6430db46be53d00752d05dd6018e4e5b3a3b9396cbb29aa6bb95e5c781ff0
 
 注意：手敲 cargo build 不会跑 build.rs 里的 windres 步骤，产物没有图标/版本资源，
       大小与上面不同属正常。发版请用 build.ps1。

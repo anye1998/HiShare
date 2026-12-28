@@ -1,8 +1,10 @@
-# HiShare 1.8.6 · Windows 端
+# HiShare 1.8.6 · Windows 端（主界面增强版）
 
 在 Windows 上直接和**鸿蒙手机**、**iPad / iPhone** 互传文件。局域网直连，
 不装助手客户端、不登录、不走云盘。纯 Rust，**一个 exe 双击就能用**，
 不需要 .NET / Visual C++ / Python 运行时。
+
+> **本仓库 `anye1998/HiShare` 是桌面增强分支**：在上游 [SoulLinkIly/HiShare](https://github.com/SoulLinkIly/HiShare) 1.8.6 基础上增加主窗口、主题跟随、资源管理器右键发送和完成浮窗优化；传输协议、命令行接口保持兼容。上游制作者：LCH。
 
 - 同一个程序认两类设备：鸿蒙手机（含鸿蒙 7）与 iPad / iPhone
 - 双向：电脑发给设备、设备发给电脑
@@ -14,7 +16,8 @@
 > **第三方互操作性实现**，与华为、苹果公司无隶属或合作关系，名称仅用来说明能跟谁互通。
 > 个人使用免费，商业使用需授权，见 [LICENSE](LICENSE) / [NOTICE.md](NOTICE.md)。
 >
-> 制作者 **LCH** · 项目主页 <https://github.com/SoulLinkIly/HiShare>
+> 制作者 **LCH** · 上游主页 <https://github.com/SoulLinkIly/HiShare>
+> 本增强分支：<https://github.com/anye1998/HiShare>
 
 ---
 
@@ -124,6 +127,8 @@
 - **iPhone 从未实测**。
 - 只支持 Windows 10 / 11（x64），没有 32 位、ARM 与 Linux 版。
 - 公司网络、访客 Wi-Fi 常开「AP 隔离」，设备之间互相看不见，这种网络用不了。
+- 资源管理器右键「用 HiShare 发送」在 Windows 11 位于「显示更多选项」中；没有加入 Win11 共享面板（需要 MSIX 包标识）。
+- 传输记录 `transfers.log` 按 1 MB 自动轮转，最多保留当前日志 + 一份备份，不按天数清理。
 
 ---
 
