@@ -7,7 +7,7 @@ HiShare 1.8.6 · 成品校验（主界面增强版）
 版本资源：FileVersion / ProductVersion = 1.8.6；CompanyName = LCH；ProductName = HiShare
 
 文件                    字节数      SHA-256
-hishare.exe             1277440   95640304648d282587ffc8f8eb4e0ff2e0e7245d1298c2c2e44bc513783edee2
+hishare.exe             1278464   8400088fd2128ed255498edbccdc6ce694d7fbccf390d30ad7cf02018001ad4d
 hishare-cli.exe         1181696   7dc6430db46be53d00752d05dd6018e4e5b3a3b9396cbb29aa6bb95e5c781ff0
 
 注意：手敲 cargo build 不会跑 build.rs 里的 windres 步骤，产物没有图标/版本资源，

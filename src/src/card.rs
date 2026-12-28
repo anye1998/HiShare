@@ -1702,6 +1702,10 @@ pub fn hide_drop() {
     HIDE_NOW.store(true, Ordering::SeqCst);
 }
 
+pub fn drop_showing() -> bool {
+    panel() == Panel::Drop && phase() != Phase::Hidden
+}
+
 pub fn show_drop() {
     if phase() == Phase::Hidden {
         HIDE_NOW.store(false, Ordering::SeqCst);

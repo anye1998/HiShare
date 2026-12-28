@@ -72,6 +72,7 @@ const HIT_PICK_DIR: u32 = 6000;
 const HIT_TOGGLE_AUTO: u32 = 6001;
 const HIT_TOGGLE_STARTUP: u32 = 6002;
 const HIT_TOGGLE_MENU: u32 = 6003;
+const HIT_TOGGLE_DROP: u32 = 6004;
 const HIT_THEME_SYS: u32 = 6010;
 const HIT_THEME_LIGHT: u32 = 6011;
 const HIT_THEME_DARK: u32 = 6012;
@@ -1448,7 +1449,7 @@ unsafe fn paint_settings(st: &mut State, hdc: HDC, x0: i32, y0: i32, x1: i32, y1
     y += card1 + px(14, dpi);
 
     // system card
-    let card2 = row_h * 2 + card_pad * 2;
+    let card2 = row_h * 3 + card_pad * 2;
     round_card(hdc, x0, y, x1, y + card2, px(12, dpi), pal.surface, pal.border);
     let r1 = y + card_pad;
     let startup_on = crate::autostart::is_enabled();
@@ -1472,6 +1473,18 @@ unsafe fn paint_settings(st: &mut State, hdc: HDC, x0: i32, y0: i32, x1: i32, y1
     text(hdc, st.fonts.small, pal.sub, rc(x0 + pad, r2 + px(28, dpi), x1 - pad - px(140, dpi), r2 + px(52, dpi)), "右键文件或文件夹 →「用 HiShare 发送」", DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     draw_toggle(st, hdc, HIT_TOGGLE_MENU, x1 - pad, r2 + row_h / 2, menu_on, pal);
     add_hit(st, HIT_TOGGLE_MENU, x0 + px(4, dpi), r2, x1 - px(4, dpi), r2 + row_h);
+    let div3 = r2 + row_h;
+    fill(hdc, x0 + pad, div3, x1 - pad, div3 + 1, pal.line);
+    let r3 = div3 + 1;
+    let drop_on = crate::config::bool_value("drop_on_start", false);
+    let drop_hover = st.hover == HIT_TOGGLE_DROP;
+    if drop_hover {
+        crate::ui::draw::round_fill(hdc, x0 + px(4, dpi), r3, x1 - px(4, dpi), r3 + row_h, px(8, dpi), pal.hover);
+    }
+    text(hdc, st.fonts.body, pal.main, rc(x0 + pad, r3 + px(6, dpi), x1 - pad - px(140, dpi), r3 + px(28, dpi)), "启动时显示投递浮窗", DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    text(hdc, st.fonts.small, pal.sub, rc(x0 + pad, r3 + px(28, dpi), x1 - pad - px(140, dpi), r3 + px(52, dpi)), "启动后在桌面右上角显示拖拽浮窗；托盘菜单可随时开关", DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    draw_toggle(st, hdc, HIT_TOGGLE_DROP, x1 - pad, r3 + row_h / 2, drop_on, pal);
+    add_hit(st, HIT_TOGGLE_DROP, x0 + px(4, dpi), r3, x1 - px(4, dpi), r3 + row_h);
     y += card2 + px(14, dpi);
 
     // appearance
@@ -1763,6 +1776,23 @@ fn run_action(hwnd: HWND, id: u32) {
                 st.set_toast(format!("保存主题设置失败：{e}"), true);
             }
             apply_window_theme(hwnd);
+            invalidate(hwnd);
+        },
+        HIT_TOGGLE_DROP => unsafe {
+            let next = !crate::config::bool_value("drop_on_start", false);
+            let st = &mut *state_of(hwnd);
+            match crate::config::set_bool("drop_on_start", next) {
+                Ok(()) => st.set_toast(
+                    if next {
+                        "已开启：下次启动显示投递浮窗"
+                    } else {
+                        "已关闭：下次启动不再自动显示投递浮窗"
+                    },
+                    false,
+                ),
+                Err(e) => st.set_toast(format!("保存设置失败：{e}"), true),
+            }
+            st.sig = signature(st);
             invalidate(hwnd);
         },
         HIT_OPEN_DIR => {

@@ -171,7 +171,12 @@ pub(super) unsafe fn build_menu() -> HMENU {
         label.push_str("（自动）");
     }
     AppendMenuW(menu, MF_STRING, ID_MAIN, wide("打开主界面").as_ptr());
-    AppendMenuW(menu, MF_STRING, ID_DROP, wide("显示投递窗口").as_ptr());
+    let drop_label = wide(if crate::dropzone::is_showing() {
+        "隐藏投递窗口"
+    } else {
+        "显示投递窗口"
+    });
+    AppendMenuW(menu, MF_STRING, ID_DROP, drop_label.as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
     AppendMenuW(
         menu,

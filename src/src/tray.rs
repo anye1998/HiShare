@@ -356,7 +356,9 @@ pub fn run_loop() -> i32 {
         let _ = crate::peers::view();
         refresh_tooltip();
         crate::shellmenu::ensure();
-        crate::dropzone::show();
+        if crate::config::bool_value("drop_on_start", false) {
+            crate::dropzone::show();
+        }
 
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
@@ -443,7 +445,13 @@ fn run_command(hwnd: HWND, id: usize) {
     unsafe {
         match id {
             ID_MAIN => crate::mainwin::show_main(),
-            ID_DROP => crate::dropzone::show(),
+            ID_DROP => {
+                if crate::dropzone::is_showing() {
+                    crate::dropzone::hide();
+                } else {
+                    crate::dropzone::show();
+                }
+            }
             ID_OPEN => open_folder(&context_text().dest),
             ID_PICK_DIR => choose_dir(hwnd),
             ID_AUTOSTART => toggle_autostart(hwnd),
