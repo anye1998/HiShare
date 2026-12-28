@@ -150,6 +150,7 @@ struct State {
     timer_on: bool,
     sig: u64,
     toast: Option<(String, bool, Instant)>,
+    auto_close_after_send: bool,
 }
 
 impl State {
@@ -213,22 +214,38 @@ fn path_size(path: &PathBuf) -> (u64, bool) {
     }
 }
 
-fn add_files(st: &mut State, paths: Vec<PathBuf>) {
+fn add_files_with_source(st: &mut State, paths: Vec<PathBuf>, external: bool) {
     let mut added = 0usize;
+    let mut any_valid = false;
     for path in paths {
         if !path.exists() {
             continue;
         }
+        any_valid = true;
         if st.files.iter().any(|p| p == &path) {
             continue;
         }
         st.files.push(path);
         added += 1;
     }
-    if added > 0 {
+    if external && any_valid {
         st.page = PAGE_SEND;
+        st.auto_close_after_send = true;
+    }
+    if added > 0 {
+        if !external {
+            st.page = PAGE_SEND;
+        }
         st.set_toast(format!("已添加 {added} 项"), false);
     }
+}
+
+fn add_files(st: &mut State, paths: Vec<PathBuf>) {
+    add_files_with_source(st, paths, false);
+}
+
+fn add_files_external(st: &mut State, paths: Vec<PathBuf>) {
+    add_files_with_source(st, paths, true);
 }
 
 fn refresh_history_if_changed(st: &mut State) {
@@ -479,6 +496,84 @@ unsafe fn draw_check(
 
 // ---------------------------------------------------------------- paint root
 
+unsafe fn draw_side_icon(
+    hdc: HDC,
+    kind: usize,
+    cx: i32,
+    cy: i32,
+    dpi: i32,
+    scale: i32,
+    color: u32,
+) {
+    use windows_sys::Win32::Graphics::Gdi::{CreatePen, LineTo, MoveToEx, Polyline};
+    let px = |v: i32| theme::px(v * scale, dpi);
+    let stroke = px(2).max(2);
+    match kind {
+        0 => {
+            let pen = CreatePen(0, stroke, color);
+            let old = SelectObject(hdc, pen as _);
+            MoveToEx(hdc, cx - px(7), cy + px(7), std::ptr::null_mut());
+            LineTo(hdc, cx + px(7), cy - px(7));
+            let pts = [
+                POINT { x: cx + px(1), y: cy - px(7) },
+                POINT { x: cx + px(7), y: cy - px(7) },
+                POINT { x: cx + px(7), y: cy - px(1) },
+            ];
+            Polyline(hdc, pts.as_ptr(), 3);
+            SelectObject(hdc, old);
+            DeleteObject(pen as _);
+        }
+        1 => {
+            crate::ui::draw::round_stroke(
+                hdc,
+                cx - px(6),
+                cy - px(9),
+                cx + px(6),
+                cy + px(9),
+                px(8),
+                color,
+                stroke,
+            );
+            crate::ui::draw::circle(hdc, cx, cy + px(6), px(1).max(2), color);
+        }
+        2 => {
+            crate::ui::draw::circle_stroke(hdc, cx, cy, px(8), color, stroke);
+            let pen = CreatePen(0, stroke, color);
+            let old = SelectObject(hdc, pen as _);
+            MoveToEx(hdc, cx, cy - px(4), std::ptr::null_mut());
+            LineTo(hdc, cx, cy);
+            LineTo(hdc, cx + px(4), cy + px(2));
+            SelectObject(hdc, old);
+            DeleteObject(pen as _);
+        }
+        _ => {
+            crate::ui::draw::circle_stroke(hdc, cx, cy, px(4), color, stroke);
+            let pen = CreatePen(0, stroke, color);
+            let old = SelectObject(hdc, pen as _);
+            let dirs = [
+                (0, -10),
+                (7, -7),
+                (10, 0),
+                (7, 7),
+                (0, 10),
+                (-7, 7),
+                (-10, 0),
+                (-7, -7),
+            ];
+            for (dx, dy) in dirs {
+                let ix = cx + dx * px(5) / 10;
+                let iy = cy + dy * px(5) / 10;
+                let ox = cx + dx * px(9) / 10;
+                let oy = cy + dy * px(9) / 10;
+                MoveToEx(hdc, ix, iy, std::ptr::null_mut());
+                LineTo(hdc, ox, oy);
+            }
+            SelectObject(hdc, old);
+            DeleteObject(pen as _);
+        }
+    }
+}
+
 unsafe fn paint_window(st: &mut State, hdc: HDC, w: i32, h: i32) {
     st.hits.clear();
     let dpi = st.dpi;
@@ -496,14 +591,7 @@ unsafe fn paint_window(st: &mut State, hdc: HDC, w: i32, h: i32) {
     // logo
     let lr = px(9, dpi);
     crate::ui::draw::round_fill(hdc, px(18, dpi), px(18, dpi), px(52, dpi), px(52, dpi), lr, pal.accent);
-    text(
-        hdc,
-        st.fonts.h2,
-        pal.on_accent,
-        rc(px(18, dpi), px(18, dpi), px(52, dpi), px(52, dpi)),
-        "H",
-        DT_CENTER | DT_SINGLELINE | DT_VCENTER,
-    );
+    draw_side_icon(hdc, 0, px(35, dpi), px(35, dpi), dpi, 1, pal.on_accent);
     text(
         hdc,
         st.fonts.h2,
@@ -523,15 +611,15 @@ unsafe fn paint_window(st: &mut State, hdc: HDC, w: i32, h: i32) {
 
     // nav
     let navs = [
-        (PAGE_SEND, "发送", "传"),
-        (PAGE_DEVICES, "设备", "机"),
-        (PAGE_HISTORY, "传输记录", "录"),
-        (PAGE_SETTINGS, "设置", "设"),
+        (PAGE_SEND, "发送"),
+        (PAGE_DEVICES, "设备"),
+        (PAGE_HISTORY, "传输记录"),
+        (PAGE_SETTINGS, "设置"),
     ];
     let nav_h = px(44, dpi);
     let nav_gap = px(6, dpi);
     let mut ny = px(106, dpi);
-    for (idx, (page, label, glyph)) in navs.iter().enumerate() {
+    for (idx, (page, label)) in navs.iter().enumerate() {
         let id = HIT_NAV_BASE + idx as u32;
         let x1 = px(12, dpi);
         let x2 = sidebar_w - px(12, dpi);
@@ -542,28 +630,13 @@ unsafe fn paint_window(st: &mut State, hdc: HDC, w: i32, h: i32) {
         } else if st.hover == id {
             crate::ui::draw::round_fill(hdc, x1, ny, x2, ny + nav_h, px(9, dpi), pal.hover);
         }
-        let tile = px(24, dpi);
-        let tx = px(24, dpi);
-        let ty = ny + (nav_h - tile) / 2;
-        let (tb, tf) = if active {
-            (pal.accent, pal.on_accent)
-        } else {
-            (pal.accent_soft, pal.accent)
-        };
-        crate::ui::draw::round_fill(hdc, tx, ty, tx + tile, ty + tile, px(6, dpi), tb);
-        text(
-            hdc,
-            st.fonts.small,
-            tf,
-            rc(tx, ty, tx + tile, ty + tile),
-            glyph,
-            DT_CENTER | DT_SINGLELINE | DT_VCENTER,
-        );
+        let icon_color = if active { pal.accent } else { pal.sub };
+        draw_side_icon(hdc, idx, px(36, dpi), ny + nav_h / 2, dpi, 1, icon_color);
         text(
             hdc,
             if active { st.fonts.h2 } else { st.fonts.body },
             if active { pal.accent } else { pal.main },
-            rc(tx + tile + px(12, dpi), ny, x2 - px(8, dpi), ny + nav_h),
+            rc(px(58, dpi), ny, x2 - px(8, dpi), ny + nav_h),
             label,
             DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
         );
@@ -1483,8 +1556,12 @@ fn toggle_peer_at(index: usize, list_kind: u8) {
     }
 }
 
+fn should_close_after_send(external: bool, dispatched: usize) -> bool {
+    external && dispatched > 0
+}
+
 fn send_current(hwnd: HWND) {
-    unsafe {
+    let should_close = unsafe {
         let st = &mut *state_of(hwnd);
         let targets: Vec<PeerInfo> = peers::selected().into_iter().filter(peers::online).collect();
         if st.files.is_empty() {
@@ -1508,11 +1585,25 @@ fn send_current(hwnd: HWND) {
         }
         if ok > 0 {
             st.files.clear();
-            st.set_toast(format!("已开始发送到 {ok} 台设备"), false);
-        } else if let Some(e) = err {
-            st.set_toast(e, true);
+            let close = should_close_after_send(st.auto_close_after_send, ok);
+            st.auto_close_after_send = false;
+            if close {
+                true
+            } else {
+                st.set_toast(format!("已开始发送到 {ok} 台设备"), false);
+                invalidate(hwnd);
+                false
+            }
+        } else {
+            if let Some(e) = err {
+                st.set_toast(e, true);
+            }
+            invalidate(hwnd);
+            false
         }
-        invalidate(hwnd);
+    };
+    if should_close {
+        hide_main();
     }
 }
 
@@ -1579,6 +1670,7 @@ fn run_action(hwnd: HWND, id: u32) {
         HIT_CLEAR_FILES => unsafe {
             let st = &mut *state_of(hwnd);
             st.files.clear();
+            st.auto_close_after_send = false;
             st.set_toast("已清空待发送列表", false);
             invalidate(hwnd);
         },
@@ -1598,6 +1690,7 @@ fn run_action(hwnd: HWND, id: u32) {
             if i < st.files.len() {
                 st.files.remove(i);
                 if st.files.is_empty() {
+                    st.auto_close_after_send = false;
                     st.set_toast("已移除全部文件", false);
                 }
                 invalidate(hwnd);
@@ -1708,6 +1801,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 timer_on: false,
                 sig: 0,
                 toast: None,
+                auto_close_after_send: false,
             });
             let mut rect: RECT = std::mem::zeroed();
             GetClientRect(hwnd, &mut rect);
@@ -2044,7 +2138,7 @@ pub fn create(instance: windows_sys::Win32::Foundation::HINSTANCE) -> bool {
         let show = SHOW_ON_START.swap(false, Ordering::SeqCst);
         if !initial.is_empty() {
             if let Some(st) = state_of(hwnd).as_mut() {
-                add_files(st, initial);
+                add_files_external(st, initial);
             }
             show_main();
         } else if show {
@@ -2133,7 +2227,7 @@ pub fn receive_files(paths: Vec<PathBuf>) {
     let was_visible = is_visible();
     unsafe {
         if let Some(st) = state_of(raw).as_mut() {
-            add_files(st, paths);
+            add_files_external(st, paths);
             st.sig = signature(st);
         }
     }
@@ -2145,3 +2239,16 @@ pub fn receive_files(paths: Vec<PathBuf>) {
 
 #[allow(dead_code)]
 fn _unused(_: DrawnHit) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_external_send_hides_after_dispatch() {
+        assert!(should_close_after_send(true, 1));
+        assert!(!should_close_after_send(false, 1));
+        assert!(!should_close_after_send(true, 0));
+        assert!(!should_close_after_send(false, 0));
+    }
+}

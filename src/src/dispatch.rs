@@ -144,7 +144,7 @@ fn start(
                         peer.name
                     );
                     note(message.clone());
-                    toast("发送完成", &message);
+                    // 发送完成统一由进度浮窗的 100% 完成状态展示，不再额外弹完成 Toast，避免重叠。
                 }
                 Err(e) => {
                     crate::tray::log_line(&format!("发送失败（{}）：{e}", peer.name));

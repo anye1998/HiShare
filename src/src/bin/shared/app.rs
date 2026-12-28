@@ -994,7 +994,12 @@ fn announce(
 ) {
     #[cfg(windows)]
     if let Some((title, body)) = hishare::receive::toast_for(peer, accepted, result, err) {
-        hishare::tray::notify(&title, &body);
+        // 成功收到文件时，进度浮窗会切换成「接收完成 + 打开文件夹」，不再叠加一条完成 Toast。
+        let completed_files = err.is_none()
+            && result.is_some_and(|r| !r.saved.is_empty());
+        if !completed_files {
+            hishare::tray::notify(&title, &body);
+        }
     }
     #[cfg(not(windows))]
     let _ = (peer, accepted, result, err);

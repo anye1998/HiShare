@@ -675,12 +675,13 @@ fn cancel_rect() -> (i32, i32, i32, i32) {
     (x1, y1, x2, y2)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 enum Hit {
     None = 0,
     Close = 1,
     Cancel = 2,
+    Folder = 3,
 }
 
 fn inside(r: (i32, i32, i32, i32), x: i32, y: i32) -> bool {
@@ -699,6 +700,9 @@ fn hit_test(x: i32, y: i32) -> Hit {
             Hit::None
         }
     } else {
+        if phase() == Phase::Done && !outgoing() && inside(cancel_rect(), x, y) {
+            return Hit::Folder;
+        }
         if !matches!(phase(), Phase::Active | Phase::Waiting) {
             return Hit::None;
         }
@@ -1308,7 +1312,8 @@ unsafe fn draw_progress(hdc: HDC, vw: i32, vh: i32, state: Phase) {
     SelectObject(hdc, f1 as _);
     SetTextColor(hdc, if failed { crate::ui::theme::palette().error } else { crate::ui::theme::palette().sub });
     let sub = if done {
-        format!("已完成 · {}", human(total()))
+        let verb = if outgoing() { "已发送" } else { "已接收" };
+        format!("{verb} · {}", human(total()))
     } else if failed {
 
         "传输失败".to_string()
@@ -1357,6 +1362,51 @@ unsafe fn draw_progress(hdc: HDC, vw: i32, vh: i32, state: Phase) {
         let mut r2 = RECT { left, top: px(62), right, bottom: px(96) };
         let u2: Vec<u16> = pct_text.encode_utf16().collect();
         DrawTextW(hdc, u2.as_ptr(), u2.len() as i32, &mut r2, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    }
+
+    if done && !outgoing() {
+        let (bx1, by1, bx2, by2) = cancel_rect();
+        let hover = hover_cancel();
+        let bg_col = if hover {
+            crate::ui::theme::palette().btn_hover_bg
+        } else {
+            crate::ui::theme::palette().btn_bg
+        };
+        ui_draw::round_fill(hdc, bx1, by1, bx2, by2, px(12), bg_col);
+        if hover {
+            ui_draw::round_stroke(
+                hdc,
+                bx1 + px(2),
+                by1 + px(2),
+                bx2 - px(2),
+                by2 - px(2),
+                px(10),
+                crate::ui::theme::palette().accent,
+                px(1),
+            );
+        }
+        let cx = (bx1 + bx2) / 2;
+        let cy = (by1 + by2) / 2;
+        let pen = CreatePen(
+            0,
+            px(1).max(2),
+            crate::ui::theme::palette().btn_text,
+        );
+        let null_brush = GetStockObject(NULL_BRUSH);
+        let old_pen = SelectObject(hdc, pen as _);
+        let old_brush = SelectObject(hdc, null_brush);
+        let folder = [
+            POINT { x: cx - px(8), y: cy - px(4) },
+            POINT { x: cx - px(2), y: cy - px(4) },
+            POINT { x: cx, y: cy - px(2) },
+            POINT { x: cx + px(8), y: cy - px(2) },
+            POINT { x: cx + px(8), y: cy + px(5) },
+            POINT { x: cx - px(8), y: cy + px(5) },
+        ];
+        Polygon(hdc, folder.as_ptr(), folder.len() as i32);
+        SelectObject(hdc, old_brush);
+        SelectObject(hdc, old_pen);
+        DeleteObject(pen as _);
     }
 
     if !done && !failed && state != Phase::Hidden {
@@ -1722,7 +1772,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 
             if matches!(state, Phase::Done | Phase::Failed) {
                 let t = done_at();
-                if t != 0 && now.saturating_sub(t) > RESTORE_HOLD_MS {
+                if t != 0 && now.saturating_sub(t) > RESTORE_HOLD_MS && !cursor_inside() {
 
                     let back = with_model(|m| {
                         m.done_at = 0;
@@ -1870,6 +1920,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             match hit {
                 Hit::Close => hide_idle(),
                 Hit::Cancel => request_cancel(),
+                Hit::Folder => crate::tray::open_or_pick_dest(hwnd),
                 Hit::None => {
                     if phase() != Phase::Hidden {
                         start_drag(hwnd);
@@ -1930,6 +1981,27 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn done_incoming_shows_folder_hit_only_for_receive() {
+        DPI.store(96, Ordering::SeqCst);
+        WIN_SIZE[0].store(CARD_W, Ordering::SeqCst);
+        WIN_SIZE[1].store(CARD_H, Ordering::SeqCst);
+        with_model(|m| {
+            m.phase = Phase::Done;
+            m.panel = Panel::Progress;
+            m.outgoing = false;
+        });
+        let (x1, y1, x2, y2) = cancel_rect();
+        let (cx, cy) = ((x1 + x2) / 2, (y1 + y2) / 2);
+        assert_eq!(hit_test(cx, cy), Hit::Folder);
+        with_model(|m| m.outgoing = true);
+        assert_eq!(hit_test(cx, cy), Hit::None);
+        with_model(|m| {
+            m.phase = Phase::Hidden;
+            m.outgoing = false;
+        });
+    }
 
     #[test]
     fn phase_codes_roundtrip() {
